@@ -1,0 +1,1027 @@
+openapi: 3.0.3
+info:
+  title: Agentic Quote Generation API
+  description: |
+    REST API for the agentic quote generation system. Enables sales representatives to create quotes,
+    track approval workflows, and access win rate analytics. Integrates with CRM, ERP, and product
+    configuration systems to automate quote generation from 14-21 days to same-day turnaround.
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: api-support@example.com
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: https://api-staging.example.com/v1
+    description: Staging
+
+tags:
+  - name: Quotes
+    description: Quote creation, retrieval, and lifecycle management
+  - name: Approvals
+    description: Approval workflow and decision management
+  - name: Analytics
+    description: Win rate insights and performance metrics
+  - name: Customers
+    description: Customer data retrieval
+
+paths:
+  /quotes:
+    post:
+      tags:
+        - Quotes
+      summary: Create new quote
+      description: |
+        Creates a new quote from CRM opportunity data or manual input. Triggers feasibility
+        validation and pricing calculation workflows. Maps to User Story 1 (P1).
+      operationId: createQuote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQuoteRequest'
+      responses:
+        '201':
+          description: Quote created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Invalid request data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+    get:
+      tags:
+        - Quotes
+      summary: List quotes
+      description: Retrieve quotes with filtering and pagination
+      operationId: listQuotes
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, validating_feasibility, calculating_pricing, pending_approval, approved, generated, sent, accepted, erp_synced, rejected, expired]
+          description: Filter by quote status
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by customer
+        - name: created_after
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Filter quotes created after this timestamp
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+          description: Page number for pagination
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 25
+            minimum: 1
+            maximum: 100
+          description: Number of results per page
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /quotes/{quote_id}:
+    get:
+      tags:
+        - Quotes
+      summary: Get quote details
+      description: Retrieve full quote details including line items, approvals, and legal clauses
+      operationId: getQuote
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteDetailResponse'
+        '404':
+          description: Quote not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+    patch:
+      tags:
+        - Quotes
+      summary: Update quote
+      description: Modify quote data (only allowed in draft status)
+      operationId: updateQuote
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateQuoteRequest'
+      responses:
+        '200':
+          description: Quote updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Invalid update or quote not in editable state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Quote not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /quotes/{quote_id}/submit:
+    post:
+      tags:
+        - Quotes
+      summary: Submit quote for processing
+      description: |
+        Transitions quote from draft to feasibility validation. Triggers product configuration
+        engine query and pricing calculation workflow.
+      operationId: submitQuote
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Quote submitted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Quote not in valid state for submission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Quote not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /quotes/{quote_id}/accept:
+    post:
+      tags:
+        - Quotes
+      summary: Mark quote as accepted by customer
+      description: |
+        Transitions quote to accepted status and triggers ERP sales order creation.
+        Maps to User Story 3 (P3).
+      operationId: acceptQuote
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer_po_number:
+                  type: string
+                  description: Customer's purchase order number
+                acceptance_notes:
+                  type: string
+                  description: Any notes about customer acceptance
+      responses:
+        '200':
+          description: Quote marked as accepted, ERP sync initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Quote not in valid state for acceptance
+        '404':
+          description: Quote not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /quotes/{quote_id}/download:
+    get:
+      tags:
+        - Quotes
+      summary: Download quote PDF
+      description: Download the generated quote document
+      operationId: downloadQuote
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: PDF document
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Quote not found or PDF not yet generated
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /approvals:
+    get:
+      tags:
+        - Approvals
+      summary: List approval requests
+      description: |
+        Retrieve approval requests assigned to current user or all requests (for admins).
+        Maps to User Story 2 (P2).
+      operationId: listApprovals
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected, escalated]
+          description: Filter by approval status
+        - name: approval_type
+          in: query
+          schema:
+            type: string
+            enum: [finance_pricing, legal_terms, executive_deal_size]
+          description: Filter by approval type
+        - name: assigned_to_me
+          in: query
+          schema:
+            type: boolean
+            default: true
+          description: Show only approvals assigned to current user
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 25
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /approvals/{approval_id}/approve:
+    post:
+      tags:
+        - Approvals
+      summary: Approve a quote
+      description: Approve the quote for the specified approval request
+      operationId: approveQuote
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rationale:
+                  type: string
+                  description: Reason for approval
+                  example: "Discount justified by strategic customer relationship"
+      responses:
+        '200':
+          description: Approval recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '400':
+          description: Approval already decided or request invalid
+        '403':
+          description: User not authorized to approve this request
+        '404':
+          description: Approval request not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /approvals/{approval_id}/reject:
+    post:
+      tags:
+        - Approvals
+      summary: Reject a quote
+      description: Reject the quote for the specified approval request
+      operationId: rejectQuote
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rationale
+              properties:
+                rationale:
+                  type: string
+                  description: Required reason for rejection
+                  example: "Discount too aggressive for customer tier"
+      responses:
+        '200':
+          description: Rejection recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '400':
+          description: Approval already decided or request invalid
+        '403':
+          description: User not authorized to reject this request
+        '404':
+          description: Approval request not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /approvals/{approval_id}/request-changes:
+    post:
+      tags:
+        - Approvals
+      summary: Request changes to quote
+      description: Request modifications to quote before approval decision
+      operationId: requestQuoteChanges
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - requested_changes
+              properties:
+                requested_changes:
+                  type: string
+                  description: Description of required changes
+                  example: "Reduce discount to 20% or provide additional competitive justification"
+      responses:
+        '200':
+          description: Change request recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '403':
+          description: User not authorized for this request
+        '404':
+          description: Approval request not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /analytics/win-rates:
+    get:
+      tags:
+        - Analytics
+      summary: Get win rate analysis
+      description: |
+        Retrieve win rate correlations by discount level, response time, deal size, and
+        competitive situation. Maps to User Story 4 (P4).
+      operationId: getWinRateAnalysis
+      parameters:
+        - name: time_period
+          in: query
+          schema:
+            type: string
+            enum: [last_30_days, last_90_days, last_year, all_time]
+            default: last_90_days
+          description: Time period for analysis
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [discount_range, response_time, deal_size, customer_tier]
+            default: discount_range
+          description: Dimension to group analysis by
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WinRateAnalysisResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /analytics/recommendations/{quote_id}:
+    get:
+      tags:
+        - Analytics
+      summary: Get quote recommendations
+      description: |
+        AI-driven recommendations for optimal discount and response timing based on
+        historical win rate patterns for similar deals.
+      operationId: getQuoteRecommendations
+      parameters:
+        - name: quote_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Recommendations generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteRecommendationsResponse'
+        '404':
+          description: Quote not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /customers/{customer_id}:
+    get:
+      tags:
+        - Customers
+      summary: Get customer details
+      description: Retrieve customer information from CRM
+      operationId: getCustomer
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerResponse'
+        '404':
+          description: Customer not found
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Azure AD JWT token
+
+  responses:
+    UnauthorizedError:
+      description: Unauthorized - missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    CreateQuoteRequest:
+      type: object
+      required:
+        - customer_id
+        - solution_description
+        - deal_size
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+          description: Customer identifier
+        opportunity_id:
+          type: string
+          description: Optional CRM opportunity ID
+        solution_description:
+          type: string
+          description: Description of construction solution
+          example: "Design-build HVAC system for 50,000 sq ft warehouse"
+        deal_size:
+          type: number
+          format: decimal
+          description: Estimated deal value in USD
+          example: 750000
+        customer_requirements:
+          type: object
+          description: Structured requirements from CRM
+          additionalProperties: true
+        competitive_situation:
+          type: string
+          description: Competitive context
+          example: "Competing against ACME Construction and BuildCo"
+        line_items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItemInput'
+        payment_terms:
+          type: string
+          example: "50% deposit, 50% on completion"
+
+    UpdateQuoteRequest:
+      type: object
+      properties:
+        solution_description:
+          type: string
+        deal_size:
+          type: number
+          format: decimal
+        customer_requirements:
+          type: object
+          additionalProperties: true
+        competitive_situation:
+          type: string
+        line_items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItemInput'
+        payment_terms:
+          type: string
+
+    LineItemInput:
+      type: object
+      required:
+        - product_code
+        - description
+        - quantity
+        - unit_price
+      properties:
+        product_code:
+          type: string
+          example: "HVAC-001"
+        description:
+          type: string
+          example: "Industrial HVAC Unit - 10 Ton"
+        quantity:
+          type: number
+          format: decimal
+          example: 5
+        unit:
+          type: string
+          example: "units"
+        unit_price:
+          type: number
+          format: decimal
+          example: 15000
+
+    QuoteResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        quote_number:
+          type: string
+          example: "Q-2026-00123"
+        customer_id:
+          type: string
+          format: uuid
+        opportunity_id:
+          type: string
+        status:
+          type: string
+          enum: [draft, validating_feasibility, calculating_pricing, pending_approval, approved, generated, sent, accepted, erp_synced, rejected, expired]
+        deal_size:
+          type: number
+          format: decimal
+        base_price:
+          type: number
+          format: decimal
+        discount_percentage:
+          type: number
+          format: decimal
+        final_price:
+          type: number
+          format: decimal
+        margin_percentage:
+          type: number
+          format: decimal
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        quote_document_url:
+          type: string
+          format: uri
+          description: URL to download PDF (only populated when status >= generated)
+
+    QuoteDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/QuoteResponse'
+        - type: object
+          properties:
+            customer:
+              $ref: '#/components/schemas/CustomerSummary'
+            line_items:
+              type: array
+              items:
+                $ref: '#/components/schemas/LineItemResponse'
+            approvals:
+              type: array
+              items:
+                $ref: '#/components/schemas/ApprovalSummary'
+            legal_clauses:
+              type: array
+              items:
+                $ref: '#/components/schemas/LegalClauseSummary'
+            feasibility_result:
+              type: object
+              properties:
+                is_feasible:
+                  type: boolean
+                constraints:
+                  type: array
+                  items:
+                    type: string
+                custom_engineering_required:
+                  type: boolean
+
+    QuoteListResponse:
+      type: object
+      properties:
+        quotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    LineItemResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        line_number:
+          type: integer
+        product_code:
+          type: string
+        description:
+          type: string
+        quantity:
+          type: number
+          format: decimal
+        unit:
+          type: string
+        unit_price:
+          type: number
+          format: decimal
+        extended_price:
+          type: number
+          format: decimal
+        net_price:
+          type: number
+          format: decimal
+
+    ApprovalResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        quote_id:
+          type: string
+          format: uuid
+        approval_type:
+          type: string
+          enum: [finance_pricing, legal_terms, executive_deal_size]
+        status:
+          type: string
+          enum: [pending, approved, rejected, escalated]
+        assigned_to:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        decision_at:
+          type: string
+          format: date-time
+        decision_rationale:
+          type: string
+        timeout_at:
+          type: string
+          format: date-time
+
+    ApprovalSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        approval_type:
+          type: string
+          enum: [finance_pricing, legal_terms, executive_deal_size]
+        status:
+          type: string
+          enum: [pending, approved, rejected, escalated]
+        assigned_to_name:
+          type: string
+          description: Full name of assigned approver
+
+    ApprovalListResponse:
+      type: object
+      properties:
+        approvals:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/ApprovalResponse'
+              - type: object
+                properties:
+                  quote_summary:
+                    type: object
+                    properties:
+                      quote_number:
+                        type: string
+                      customer_name:
+                        type: string
+                      deal_size:
+                        type: number
+                        format: decimal
+                      discount_percentage:
+                        type: number
+                        format: decimal
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    CustomerResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        crm_account_id:
+          type: string
+        name:
+          type: string
+        tier:
+          type: string
+          enum: [Standard, Premium, Enterprise]
+        jurisdiction:
+          type: string
+        country:
+          type: string
+        annual_volume:
+          type: number
+          format: decimal
+        contact_email:
+          type: string
+        contact_phone:
+          type: string
+
+    CustomerSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        tier:
+          type: string
+          enum: [Standard, Premium, Enterprise]
+        jurisdiction:
+          type: string
+
+    LegalClauseSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        clause_code:
+          type: string
+        clause_title:
+          type: string
+        clause_category:
+          type: string
+          enum: [liability, payment_terms, dispute_resolution, warranties, indemnification, termination]
+        is_standard:
+          type: boolean
+
+    WinRateAnalysisResponse:
+      type: object
+      properties:
+        time_period:
+          type: string
+        group_by:
+          type: string
+        overall_win_rate:
+          type: number
+          format: decimal
+          description: Overall win rate percentage
+          example: 52.5
+        segments:
+          type: array
+          items:
+            type: object
+            properties:
+              segment_name:
+                type: string
+                example: "10-15% discount"
+              quote_count:
+                type: integer
+                example: 45
+              win_rate:
+                type: number
+                format: decimal
+                example: 65.2
+              average_response_time_hours:
+                type: number
+                example: 18.5
+              average_deal_size:
+                type: number
+                format: decimal
+                example: 875000
+
+    QuoteRecommendationsResponse:
+      type: object
+      properties:
+        quote_id:
+          type: string
+          format: uuid
+        recommended_discount:
+          type: object
+          properties:
+            min:
+              type: number
+              format: decimal
+            max:
+              type: number
+              format: decimal
+            optimal:
+              type: number
+              format: decimal
+            expected_win_rate:
+              type: number
+              format: decimal
+              description: Predicted win rate at optimal discount
+        recommended_response_target:
+          type: object
+          properties:
+            target_hours:
+              type: integer
+              description: Target turnaround time in hours
+            impact:
+              type: string
+              description: Expected impact on win rate
+              example: "+15% win rate vs 48hr response"
+        similar_deals:
+          type: array
+          description: Historical deals with similar characteristics
+          items:
+            type: object
+            properties:
+              quote_number:
+                type: string
+              outcome:
+                type: string
+                enum: [won, lost]
+              discount_percentage:
+                type: number
+                format: decimal
+              response_time_hours:
+                type: integer
+
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_count:
+          type: integer
+        total_pages:
+          type: integer
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: "INVALID_REQUEST"
+            message:
+              type: string
+              example: "Customer ID is required"
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  issue:
+                    type: string
